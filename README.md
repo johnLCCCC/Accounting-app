@@ -27,9 +27,9 @@ python main.py
 
 - Entries are saved automatically to a SQLite database `accounting_data.db`, next to `main.py`. A fresh copy of the project has no data file and starts empty.
 - **Legacy migration:** If `accounting_data.json` exists from an older version, it is automatically imported into the database on first run (the JSON file is left untouched).
-- Before each save, the database is backed up to `accounting_data.backup.<timestamp>.db` (with microsecond resolution). Only the newest 20 are kept. Identical consecutive saves do not create duplicate backups. The newest backup equals the database state before the save; to go back one step, use the second newest backup. If the database is corrupt on load, it is preserved as `accounting_data.unreadable.<timestamp>.db` and never deleted by the cleanup logic.
-- To restore a backup, close the app and rename the backup file to `accounting_data.db`. The app has no restore button.
-- The data file (`accounting_data.db`), backup files (`accounting_data.backup.*.db`), unreadable files (`accounting_data.unreadable.*.db`), and assistant tooling (`.claude/`) are all listed in `.gitignore` and will not be committed.
+- Before each save, the database is backed up to `backups/accounting_data.backup.<timestamp>.db` (with microsecond resolution) in the `backups/` folder. Only the newest 20 are kept. Identical consecutive saves do not create duplicate backups. The newest backup equals the database state before the save; to go back one step, use the second newest backup. If the database is corrupt on load, it is preserved as `backups/accounting_data.unreadable.<timestamp>.db` and never deleted by the cleanup logic.
+- To restore a backup, use **Tools → Backup Manager** which lists all available backups and allows you to restore with one click.
+- The data file (`accounting_data.db`), backups folder (`backups/`), and assistant tooling (`.claude/`) are all listed in `.gitignore` and will not be committed.
 
 ## Project layout
 
