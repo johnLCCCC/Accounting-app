@@ -1,4 +1,4 @@
-"""SQLite storage for the Accounting App.
+"""SQLite storage for Accounting IO.
 
 A drop-in replacement for the JSON loading/saving in data.py.
 Everything else (account lists, validation, Ledger, Worksheet) is reused from data.py.

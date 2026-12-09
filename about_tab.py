@@ -74,7 +74,7 @@ def show_about(root):
     
     card_heading(right, "About the Application")
     description = (
-        "The Accounting App is a desktop-based accounting system designed to help users "
+        "Accounting IO is a desktop-based accounting system designed to help users "
         "record, organize, and manage financial transactions through an integrated accounting workflow."
     )
     description_label = tk.Label(right, text=description, background=BG_PANEL,

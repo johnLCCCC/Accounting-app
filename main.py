@@ -1,5 +1,5 @@
 """
-Accounting App: Journal -> Ledger -> 12-Column Worksheet
+Accounting IO: Journal -> Ledger -> 12-Column Worksheet
 Run with:  python main.py      (built-in modules only, nothing to install)
 Data saves automatically to accounting_data.json beside this file.
 

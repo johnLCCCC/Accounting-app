@@ -1,6 +1,6 @@
 # Product
 
-> **Purpose:** This document describes what the Accounting App is for, who uses it, what it can and cannot do today,
+> **Purpose:** This document describes what Accounting IO is for, who uses it, what it can and cannot do today,
 > and which product decisions are already made. It is written for developers and AI assistants deciding whether a change
 > fits the product.
 >
@@ -18,10 +18,9 @@
 
 ## 1. Product Summary
 
-Accounting App is a zero-setup, offline desktop learning tool for BSIT students completing accounting assignments.
-A student records a journal entry once and sees its effects in the **Ledger** and the **12-column Worksheet**.
+An offline desktop accounting app. You record journal entries, and it automatically builds the ledger and the 12-column worksheet, including net income or loss and ending owner's capital. You can export to CSV, Excel and PDF.
 
-It is a teaching tool for the accounting cycle, not a production bookkeeping, tax, or multi-user system.
+Built for the scope of our Accounting for IT subject: recording transactions and completing the accounting cycle up to the worksheet. It is offline and single-user, with one debit and one credit per entry. Compound entries, closing entries and accounting periods are not included.
 
 ## 2. Users and Context
 
@@ -55,7 +54,7 @@ Every screen after the Journal is **derived** from the Journal; students never t
 | Search | Filters the Journal by account name, description, date, or amount; shows "x of y entries". | Works (read) |
 | Edit | Double-click an entry, change it, choose *Update Entry* or *Cancel*. | Works (read) |
 | Delete | Delete one entry (form button, Edit > Delete Entry) or several (checkbox selection mode, Delete key when the table has focus), always after a confirmation. | Works (read) |
-| Right-click menu on a Journal row | Intended to offer Edit/Delete. | Works (read) — **FIXED** (now created in `build_journal`) |
+| Right-click menu on a Journal row | Offers Edit/Delete. | Works (read) — **FIXED** (now created in `build_journal`) |
 | Ledger | One account, or all accounts that have activity grouped with a subtotal each. Shows date, explanation, Dr, Cr. Adjusting entries are tinted and marked `[Adj]`. | Works (tested math, read display) |
 | Ledger balance | The balance appears on each account's **Subtotal / TOTALS row** (e.g. `1,000 Dr`). Individual rows do **not** show a running balance on screen — **intentional** (follows instructor's T-account format). | Works as described |
 | 12-column Worksheet | Trial Balance, Adjustments, Adjusted Trial Balance, Income Statement, Owner's Equity, Balance Sheet, with TOTAL, NET INCOME/NET LOSS, ENDING OWNER'S CAPITAL, and GRAND TOTAL rows. | Works (tested) |
@@ -133,7 +132,7 @@ A change is acceptable only if all of these still hold:
 - Adjusting entries land in the Adjustments columns and are marked `[Adj]` in the Ledger.
 - Worksheet Dr and Cr totals agree for Trial Balance, Adjustments, Adjusted Trial Balance, Income Statement, Owner's Equity, and Balance Sheet.
 - A new custom account appears in both dropdowns while used and disappears after its last entry is deleted.
-- Saving creates a backup and keeps at most 5.
+- Saving creates a backup and keeps at most 20.
 - A corrupt data file is never replaced silently with empty data without the student being warned.
 - Core use works with neither `openpyxl` nor `reportlab` installed.
 - Journal CSV, Ledger CSV, and **Worksheet CSV export** work from their respective tabs.

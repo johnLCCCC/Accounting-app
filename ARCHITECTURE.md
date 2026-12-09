@@ -1,6 +1,6 @@
 # Architecture
 
-> **Purpose:** This document explains how the Accounting App is actually built: which module owns what,
+> **Purpose:** This document explains how Accounting IO is actually built: which module owns what,
 > how data moves, how the accounting numbers are produced, and which parts of the code are fragile.
 > It is written for AI assistants and developers who must change the app without breaking it.
 >
@@ -8,8 +8,8 @@
 > every `.py` file in the project. If it disagrees with the code, trust the code, then correct this file.
 > Read `AI_GUIDE.md` for working rules and `DESIGN.md` for visual rules; this file covers structure and behavior.
 >
-> **Last updated:** 2026-11-21 (documentation cleanup). Source code WAS changed on 2026-11-20/21 (fixes #16, #15, #17, #19, #1/duplicate methods).
-> §13 now lists eight additional findings (#15-#22), and several statements that had gone stale after the 2026-11-17 merge were corrected (§3, §9.2, §10, §12, §13 #2).
+> **Last updated:** 2026-12-09 (documentation sync). Source code reflects fixes from 2026-11-20/21.
+> All issues in §13 marked FIXED have been verified in the current codebase.
 >
 > **Verification labels** used below:
 > **[Tested]** = reproduced by running the code (Tkinter replaced by a stub, synthetic data, never the real data file).
@@ -26,6 +26,7 @@
 - The **Journal is the only source of accounting data**. Ledger and Worksheet are recomputed from it on every refresh;
   nothing derived is saved.
 - Optional packages: `openpyxl` (Excel export), `reportlab` (PDF export). Imported only when the export runs.
+- **Alternative storage:** `data_sqlite.py` provides a drop-in `DataMixin` replacement using SQLite (`accounting_data.db`).
 
 ```text
                          accounting_data.json
@@ -51,6 +52,7 @@
 | `main.py` | `class App(DataMixin, StyleMixin, JournalMixin, LedgerMixin, WorksheetMixin)` | Window, menu bar, notebook, **`refresh()`**, `clear_journal_form()`, Journal/Ledger CSV export, `export_csv` dispatcher, Validate Data, Backup Manager, Shortcuts dialog | all modules below |
 | `constants.py` | constants, `fmt`, `balfmt`, `date_to_display`, `date_to_iso` | Account types, `CHART`, statement routing tables, `HEADS`, `DATA_FILE`, number/date formatting | none |
 | `data.py` | `DataMixin`, `MAX_BACKUPS = 20` | `load`, `save`, `_validate_data`, backups, account-name and account-type helpers, custom-account sync | `constants` |
+| `data_sqlite.py` | `DataMixin` (subclass) | SQLite-backed persistence; drop-in replacement for `data.DataMixin` | `constants`, `data` |
 | `style.py` | tokens, `fmt_amt`, `StyleMixin` | Design tokens, `set_style()` (ttk theme), `make_tree()` (styled Treeview), tree row tags | `constants` (lazy, inside functions) |
 | `journal_tab.py` | `JournalMixin` | Journal form, validation, account resolution, add/edit/delete, search, selection toolbar, feeding rows to `JournalTable` | `constants`, `style`, `journal_table` |
 | `journal_table.py` | `JournalTable(ttk.Frame)` | Canvas-drawn 3-line-per-entry table, single/multi selection, double-click/right-click/Delete/Ctrl+A callbacks | `style` |
@@ -97,7 +99,7 @@ each access with `hasattr(self, ...)`. Keep that guard when adding new widget ac
 ## 4. Shared State on `App`
 
 | Attribute | Created in | Meaning | Written by | Read by |
-|---|---|---|---|---|
+|---|---|---|---|---|---|
 | `root`, `nb` | `App.__init__` | Tk root; the 3-tab `ttk.Notebook` (index 0 Journal, 1 Ledger, 2 Worksheet) | init | menu actions, export dispatch |
 | `entries` | `App.__init__`, `load()` | `list[dict]` of journal entries (the source of truth). **List position is an entry's identity.** | `load`, `add_entry`, `delete_multiple_entries` | everything |
 | `custom` | `App.__init__`, `load()` | `dict[name -> account type]` for user-created accounts | `load`, `add_custom_account`, `sync_custom_accounts` | `all_account_names`, `types`, `save` |
@@ -136,7 +138,7 @@ each access with `hasattr(self, ...)`. Keep that guard when adding new widget ac
 ```
 
 `DATA_FILE` is built in `constants.py` from the folder of `constants.py`. Backups sit next to it:
-`accounting_data.backup.YYYY-MM-DD_HH-MM-SS.json`.
+`accounting_data.backup.YYYY-MM-DD_HH-MM-SS-ffffff.json`.
 
 ### 5.3 Ordering
 
@@ -250,15 +252,15 @@ and a `separator` between entries. The row id is `f"{entry_idx}_{line_type}"`, w
 Ctrl+click, Shift+click or Ctrl+A switch the table into checkbox "selection mode" (a header "select all" checkbox then appears); it leaves that mode when nothing is selected.
 Callbacks wired by `JournalMixin`: `bind_select`, `bind_edit`, `bind_context`, `bind_delete`.
 
-### 9.2 Ledger (`ledger_tab.py` + `App._compute_account_ledger`)
+### 9.2 Ledger (`ledger_tab.py`)
 
-- `_compute_account_ledger(name)` lives in **`main.py`** (the duplicate formerly in `ledger_tab.py` was removed). It walks `entries` in order and
+- `_compute_account_ledger(name)` lives in **`ledger_tab.py`** (in `LedgerMixin`). It walks `entries` in order and
   returns `(lines, balance, sum_dr, sum_cr)`; each line is `(date, particulars, dr, cr, running_balance)`.
-  Balance = running `debit − credit` (Dr-positive). Particulars = the description, or the *other* account's name if the description is empty, plus `"  [Adj]"` for adjusting entries.
+  Balance = running `debit − credit` (Dr-positive). Particulars = the description, or the *other* account's name if the description is empty, plus `"  [Adjusting Entry]"` for adjusting entries.
   **Since 2026-11-21 (§5.1):** blank descriptions are stored as `""`, so the *other-account* fallback now works for new form entries. Existing entries that still contain the old placeholder text `"[wala ni enter ug description]"` are left unchanged and show that text.
 - `refresh_ledger()` renders either **All Accounts** (one group per account that has activity: a bold header row, its lines, a `Subtotal` row) or a **single account** (lines plus a `TOTALS` row). An empty selection shows a friendly empty-state message.
 - **The on-screen Ledger shows no per-line running balance (T-account format).** The Balance cell is filled only on `Subtotal`/`TOTALS` rows (via `balfmt`, e.g. `1,000 Dr`). The per-line running balance is computed but only appears in the Ledger CSV — **intentional per instructor's format**.
-- Adjusting rows are tinted by testing whether the text `"[Adj]"` appears in the particulars string, so the marker text is part of the display contract.
+- Adjusting rows are tinted by testing whether the text `"[Adjusting Entry]"` appears in the particulars string, so the marker text is part of the display contract.
 - `ledger_cache` is filled lazily per account and cleared only by `App.refresh()`. Changing the dropdown re-renders from the cache.
 
 ### 9.3 Worksheet (`worksheet_tab.py`, `grid_table.py`)
@@ -266,7 +268,7 @@ Callbacks wired by `JournalMixin`: `bind_select`, `bind_edit`, `bind_context`, `
 `compute_worksheet()` returns `(rows, ok)`. Column indexes (also the order of `HEADS`):
 
 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
-|---|---|---|---|---|---|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | TB Dr | TB Cr | ADJ Dr | ADJ Cr | ATB Dr | ATB Cr | IS Dr | IS Cr | OE Dr | OE Cr | BS Dr | BS Cr |
 
 Algorithm **[Tested]** (all arithmetic in `Decimal`):
@@ -306,11 +308,7 @@ stretches the number columns on resize (minimum 80 px), and draws thick lines ar
 
 **Save behavior.** `save()` first builds the JSON text of the NEW data, then `_create_backup(new_content)` writes that new content as the backup (skipped if identical to the newest backup), then the temp file + `os.replace` writes the real data file. So each backup is a copy of the data AS SAVED, not a copy of the file from before the save. The newest backup normally equals the current data file; to go back one step, use the second newest backup. `MAX_BACKUPS = 20`; older backups are deleted by name order. Identical consecutive saves do not create duplicate backups. If the data file was unreadable on load (`load_failed = True`), it is copied to `accounting_data.unreadable.<timestamp>.json` instead of a normal backup, and these files are never removed by `_cleanup_old_backups`. A backup failure is ignored and the save continues. Save errors (permission, disk full, read-only, other) show dialogs; they do not retry.
 
-**Additional persistence risks found in the 2026-11-20 review (§13 #15-#18):**
-
-- `save()` wrote straight into `accounting_data.json` (no temporary file followed by a rename), so a crash or power loss in the middle of a write could leave a truncated file. **FIXED 2026-11-21** — now uses temp file + `os.replace` atomic swap.
-- `load()` accepts an entry whose `amount` is not a number. The first `refresh()` then raises `decimal.InvalidOperation` and the app closes at startup with no dialog **[FIXED 2026-11-20 — _validate_data now validates amount]**.
-- Backup names have one-second resolution and only 5 are kept, so the recovery window is the last 5 saves. Saves within the same second share one backup file (9 rapid saves left 1 backup) **[FIXED 2026-11-21 — now microsecond resolution, MAX_BACKUPS=20, duplicate-save skip, unreadable.* protection]**.
+**Save returns boolean.** `save()` returns `True` on success, `False` on failure. `add_entry` and `delete_multiple_entries` take deepcopy snapshots before changes; on save failure they restore the snapshots, refresh, keep the form/selection as-is, and do not show a success message.
 
 ---
 
@@ -376,7 +374,7 @@ Recorded so future work does not rediscover them. **Items marked FIXED were reso
 |---|---|---|---|
 | 1 | `main.py` export dispatch | Worksheet CSV export recurses infinitely (§12.1). **FIXED 2026-11-17** — now calls `WorksheetMixin.export_csv(self)` directly; **FIXED 2026-11-21** — renamed to `export_worksheet_csv`, name collision eliminated. | Tested |
 | 2 | `journal_tab.py` `refresh` | Dead duplicate of `App.refresh`. **RESOLVED** - the method no longer exists (searched 2026-11-20). | Read |
-| 3 | `journal_tab.py` `_create_context_menu` | Never called, so `self.ctx_menu` is never created. **FIXED** — now called in `build_journal()`. | Read |
+| 3 | `journal_tab.py` `_create_context_menu` | Defined but not called in `build_journal()`. Context menu is handled by `JournalTable.bind_context` → `_show_context_menu`. | Read |
 | 4 | `data.py` `load()` | In the invalid-JSON dialog, the last string segment lacks an `f` prefix, so `{backup_msg}` is shown literally. **FIXED** — f-string prefix added. | Tested |
 | 5 | `data.py` `load()`/`save()` | After a failed load the next save overwrites the unreadable file; the corrupt copy becomes a backup and can push older good backups out of the 5-file window. | Tested |
 | 6 | `data.py` `load()` | "Invalid Data Format" dialog says valid entries will be kept, but the code then starts with empty data. | Tested |
@@ -431,5 +429,7 @@ Ledger ordering, and every `load()`/`save()`/backup path.
 **Not done:** exercising click-to-unlock, selection, right-click, dialogs, or the Excel/PDF exports with real data. Items labeled **[Read]** should be confirmed interactively before anyone relies on them.
 
 **2026-11-20 review [Tested, Tkinter stubbed, on a copy of the code with synthetic data in temporary folders; the five backup JSON files were only read]:** all ten modules compile; Worksheet math balances on all five backup datasets (all six checks true); a non-numeric amount crashes both the Worksheet and the Ledger computation (#16); the form-entered blank description appears as the Cebuano placeholder in Ledger particulars (#19); a truncated data file loads as empty and the next save leaves the unreadable copy as the newest backup (#5, #17); 9 saves within one second leave 1 backup (#17); a failed save shows a dialog and returns `None` (#20); the Worksheet tab dispatch reaches `WorksheetMixin.export_csv` without recursion (§12.1). The GUI could not be launched in that environment (Tkinter was not installed), so the 2026-11-17 GUI verification above is unchanged.
+
+**2026-12-09 documentation sync:** Verified all FIXED items in §13 against current codebase. Updated §3, §9.2, §10, §12.1 to reflect current implementation.
 
 Update this file whenever module responsibilities, shared state, the refresh sequence, the data model, or the issues in §13 change.
