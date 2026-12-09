@@ -16,7 +16,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from about_tab import show_about
-from data import DataMixin
+from data_sqlite import DataMixin
 from journal_tab import JournalMixin
 from ledger_tab import LedgerMixin
 from style import StyleMixin
@@ -34,7 +34,7 @@ def resource_path(name):
 class App(DataMixin, StyleMixin, JournalMixin, LedgerMixin, WorksheetMixin):
     def __init__(self, root):
         self.root = root
-        root.title("Accounting App")
+        root.title("Accounting IO")
         root.geometry("1280x760")
         root.minsize(1000, 600)
         # Set root background to match Panel.TFrame for seamless look (like team version)
