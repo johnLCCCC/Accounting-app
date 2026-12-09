@@ -1,8 +1,8 @@
 # Accounting_Group3
 
-An offline desktop accounting app for **BSIT 2nd Year, 1st Semester, Group 3**. It teaches the accounting cycle:
-you record journal entries, and the app builds the **Ledger** and a **12-column Worksheet** from them.
-It is a teaching tool, not a production bookkeeping, tax or multi-user system.
+An offline desktop accounting app. You record journal entries, and it automatically builds the ledger and the 12-column worksheet, including net income or loss and ending owner's capital. You can export to CSV, Excel and PDF.
+
+Built for the scope of our Accounting for IT subject: recording transactions and completing the accounting cycle up to the worksheet. It is offline and single-user, with one debit and one credit per entry. Compound entries, closing entries and accounting periods are not included.
 
 ## Features
 
@@ -36,7 +36,8 @@ python main.py
 |---|---|
 | `main.py` | App window, menus, refresh, CSV exports, Validate Data, Backup Manager |
 | `constants.py` | Account types, chart of accounts, number and date formatting |
-| `data.py` | Loading, saving, backups, account lists |
+| `data.py` | Loading, saving, backups, account lists (JSON backend) |
+| `data_sqlite.py` | SQLite-backed persistence (drop-in alternative to `data.py`) |
 | `journal_tab.py`, `journal_table.py` | Journal form and table |
 | `ledger_tab.py` | Ledger screen |
 | `worksheet_tab.py`, `grid_table.py` | 12-column Worksheet and exports |

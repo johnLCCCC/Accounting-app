@@ -13,7 +13,7 @@ from style import (
 def show_about(root):
     """Show the centered, two-column About dialog."""
     dlg = tk.Toplevel(root)
-    dlg.title("About Accounting App")
+    dlg.title("About Accounting IO")
     dlg.transient(root)
     dlg.configure(background=BG)
     dlg.resizable(True, True)
@@ -31,7 +31,7 @@ def show_about(root):
     header = tk.Frame(outer, background=PRIMARY, height=122)
     header.pack(fill="x")
     header.pack_propagate(False)
-    tk.Label(header, text="▤  Accounting App", background=PRIMARY,
+    tk.Label(header, text="▤  Accounting IO", background=PRIMARY,
              foreground=TEXT_INVERTED, font=("Segoe UI", 24, "bold")).pack(
                  anchor="center", pady=(23, SP2))
     tk.Label(header, text="Journal  •  Ledger  •  Balance Sheet", background=PRIMARY,
@@ -74,7 +74,7 @@ def show_about(root):
     
     card_heading(right, "About the Application")
     description = (
-        "The Accounting App is a desktop-based accounting system designed to help users "
+        "Accounting IO is a desktop-based accounting system designed to help users "
         "record, organize, and manage financial transactions through an integrated accounting workflow."
     )
     description_label = tk.Label(right, text=description, background=BG_PANEL,
@@ -125,7 +125,7 @@ def show_about(root):
     tk.Frame(footer, background=BORDER, height=1).pack(fill="x", pady=(0, SP3))
     footer_row = tk.Frame(footer, background=BG)
     footer_row.pack(fill="x")
-    tk.Label(footer_row, text="Version 1.0 | Data saved to accounting_data.json",
+    tk.Label(footer_row, text="Version 1.0 | Data saved to accounting_data.json and/or SQLite (.db)",
              background=BG, foreground=TEXT_MUTED,
              font=("Segoe UI", 9), anchor="w").pack(side="left", anchor="center")
 

@@ -7,6 +7,8 @@
 > This document records those values, explains how they should be used, and sets rules for future
 > design changes. If this document and the code disagree, inspect `style.py`, identify the mismatch,
 > and update the documentation or implementation deliberately. Do not silently assume either is current.
+>
+> **Last updated:** 2026-12-09 (documentation sync with style.py).
 
 ---
 
@@ -54,28 +56,30 @@ The following values are defined in `style.py`. Use the existing constants rathe
 
 | Token / constant | Value | Intended use |
 | --- | --- | --- |
-| `COLOR_BG` | `#FFFFFF` | Main and primary content surfaces |
-| `COLOR_BG_ALT` | `#F8FAFC` | Subtle alternate surfaces and table striping |
-| `COLOR_BG_PANEL` | `#F1F5F9` | Grouped form and panel backgrounds |
-| `COLOR_BORDER` | `#E2E8F0` | Subtle borders and separators |
-| `COLOR_BORDER_STRONG` | `#CBD5E1` | More visible borders and emphasis |
-| `COLOR_TEXT` | `#1E293B` | Primary text |
-| `COLOR_TEXT_MUTED` | `#64748B` | Secondary labels, hints, and supporting text |
-| `COLOR_TEXT_INVERTED` | `#FFFFFF` | Text on strong filled-color controls |
-| `COLOR_PRIMARY` | `#2563EB` | Primary actions and selected/active emphasis |
-| `COLOR_PRIMARY_HOVER` | `#173AA5` | Hover state for primary actions |
-| `COLOR_PRIMARY_LIGHT` | `#DBEAFE` | Selected rows and emphasized totals |
-| `COLOR_PRIMARY_FOCUS` | `#93C5FD` | Focus accent where supported |
-| `COLOR_SUCCESS` | `#059669` | Successful or positive feedback |
-| `COLOR_SUCCESS_LIGHT` | `#D1FAE5` | Soft success background where needed |
-| `COLOR_DANGER` | `#DC2626` | Errors and destructive actions |
-| `COLOR_DANGER_LIGHT` | `#FEE2E2` | Error/validation background |
-| `COLOR_WARNING` | `#D97706` | Warning and adjusting-entry semantics |
-| `COLOR_WARNING_LIGHT` | `#FEF3C7` | Soft warning/adjusting-entry background |
-| `COLOR_ACCENT` | `#0E7490` | Output and overview actions (exports, counters, ledger headings) |
-| `COLOR_ACCENT_HOVER` | `#155E75` | Hover state for accent actions |
-| `COLOR_ACCENT_PRESSED` | `#164E63` | Pressed state for accent actions |
-| `COLOR_ACCENT_LIGHT` | `#ECFEFF` | Pale teal background for ledger account headings |
+| `COLOR_BG` | `#F3F7FC` | Main and primary content surfaces |
+| `COLOR_BG_ALT` | `#EAF2FB` | Subtle alternate surfaces and table striping |
+| `COLOR_BG_PANEL` | `#EAF2FB` | Grouped form and panel backgrounds |
+| `COLOR_BORDER` | `#D5E1EE` | Subtle borders and separators |
+| `COLOR_BORDER_STRONG` | `#D5E1EE` | More visible borders and emphasis |
+| `COLOR_TEXT` | `#344B63` | Primary text |
+| `COLOR_TEXT_MUTED` | `#60778F` | Secondary labels, hints, and supporting text |
+| `COLOR_TEXT_INVERTED` | `#F8FBFF` | Text on strong filled-color controls |
+| `COLOR_PRIMARY` | `#397DC1` | Primary actions and selected/active emphasis |
+| `COLOR_PRIMARY_HOVER` | `#4B88C5` | Hover state for primary actions |
+| `COLOR_PRIMARY_LIGHT` | `#DCE9F7` | Selected rows and emphasized totals |
+| `COLOR_PRIMARY_FOCUS` | `#D5E1EE` | Focus accent where supported |
+| `COLOR_SUCCESS` | `#397DC1` | Successful or positive feedback |
+| `COLOR_SUCCESS_LIGHT` | `#EAF2FB` | Soft success background where needed |
+| `COLOR_DANGER` | `#DF4E4E` | Errors and destructive actions |
+| `COLOR_DANGER_HOVER_BUTTON` | `#E86A6A` | Hover state for danger buttons |
+| `COLOR_DANGER_LIGHT` | `#EAF2FB` | Error/validation background |
+| `COLOR_WARNING` | `#397DC1` | Warning and adjusting-entry semantics |
+| `COLOR_WARNING_LIGHT` | `#D9ECFF` | Soft warning/adjusting-entry background |
+| `COLOR_ACCENT` | `#397DC1` | Output and overview actions (exports, counters, ledger headings) |
+| `COLOR_ACCENT_HOVER` | `#4B88C5` | Hover state for accent actions |
+| `COLOR_ACCENT_PRESSED` | `#4B88C5` | Pressed state for accent actions |
+| `COLOR_ACCENT_LIGHT` | `#EAF2FB` | Pale teal background for ledger account headings |
+| `COLOR_OF_ADJ` | `#D2D9E1` | Adjusting entry background (journal table) |
 
 **Color rules**
 
@@ -96,6 +100,7 @@ Typography constants currently defined in `style.py`:
 | `FONT_UI` | `Segoe UI` | Main interface typeface |
 | `TEXT_XS` | 11 px | Dense secondary information, table cell values |
 | `TEXT_SM` | 12 px | Supporting labels and table text |
+| `TEXT_SM_BOLD` | 12 px, bold | For worksheet totals — subtle emphasis |
 | `TEXT_BASE` | 14 px | Default interface text |
 | `TEXT_LG` | 16 px, bold | Small headings and emphasized labels |
 | `TEXT_XL` | 18 px, bold | Larger headings |
@@ -142,23 +147,6 @@ Spacing guidance:
 
 These are the shared defaults in `style.py`. A specialized table may have its own implementation or dimensions; do not assume every table uses `make_tree()`.
 
-Spacing guidance:
-
-- Use the scale rather than arbitrary one-off spacing values when practical.
-- Use smaller gaps for tightly related controls and larger gaps to separate sections.
-- Keep alignment consistent across neighboring forms, toolbars, and tables.
-- Avoid both cramped controls and excessive whitespace that pushes important accounting data below the visible area.
-- Existing screen-specific spacing may differ; inspect the relevant screen before changing it.
-
-### 3.4 Table dimensions
-
-| Constant | Current value |
-| --- | ---: |
-| `TABLE_ROW_HEIGHT` / `ROW_H` | 30 px |
-| `TABLE_HEADER_HEIGHT` / `HEAD_H` | 34 px |
-
-These are the shared defaults in `style.py`. A specialized table may have its own implementation or dimensions; do not assume every table uses `make_tree()`.
-
 ---
 
 ## 4. Shared Component Standards
@@ -173,8 +161,7 @@ These standards describe the intended use of existing styles. Before adding or c
 | `Ghost.TButton` | Secondary or low-emphasis action | Use for actions that should remain available without competing with the primary action |
 | `Danger.TButton` | Destructive action | Reserve for deletion or other destructive operations |
 | `TButton` | Default button | Use when no stronger semantic role is needed |
-| `WorksheetExport.TButton` | Worksheet export actions | Accent teal export buttons in Worksheet tab |
-| `Worksheet header` | Worksheet header: white (BG) with bold TEXT, BORDER_STRONG separators and a 2 px PRIMARY line underneath; body rows use BG_PANEL so the header is distinguished by contrast, not by a color fill. Total rows stay white; the grand total row uses PRIMARY_LIGHT. | Worksheet table header styling |
+| `WorksheetExport.TButton` | Worksheet export actions | Accent blue export buttons in Worksheet tab |
 
 Button guidance:
 

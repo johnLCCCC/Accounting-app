@@ -1,4 +1,4 @@
-"""Look and feel: ttk styles — Clean Minimalist Accounting App design system."""
+"""Look and feel: ttk styles — Clean Minimalist Accounting IO design system."""
 from tkinter import ttk
 
 # ─── Design Tokens ────────────────────────────────────────────────────────
