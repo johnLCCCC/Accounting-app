@@ -288,14 +288,18 @@ class App(DataMixin, StyleMixin, JournalMixin, LedgerMixin, WorksheetMixin):
 
     # ---------- Backup Manager ----------
     def _find_backups(self):
-        """Return [(path, mtime)] of backup files beside the live DB, newest first."""
+        """Return [(path, mtime)] of backup files in the backups folder, newest first."""
         from data_sqlite import DB_FILE
         live = os.path.abspath(DB_FILE)
-        folder = os.path.dirname(live)
+        backup_folder = os.path.join(os.path.dirname(live), "backups")
         found = []
-        for name in os.listdir(folder):
-            path = os.path.join(folder, name)
-            if os.path.abspath(path) == live or not os.path.isfile(path):
+
+        if not os.path.exists(backup_folder):
+            return found
+
+        for name in os.listdir(backup_folder):
+            path = os.path.join(backup_folder, name)
+            if not os.path.isfile(path):
                 continue
             low = name.lower()
             # skip the safety copies we make before a restore

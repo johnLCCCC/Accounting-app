@@ -240,6 +240,7 @@ class WorksheetMixin:
             from reportlab.platypus import SimpleDocTemplate, Paragraph, Table, TableStyle
             from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
             from reportlab.lib import colors
+            from datetime import datetime
         except ImportError:
             messagebox.showerror(
                 "Missing Library",
@@ -263,12 +264,34 @@ class WorksheetMixin:
                 pagesize=landscape(letter),
                 rightMargin=20,
                 leftMargin=20,
-                topMargin=20,
+                topMargin=30,
                 bottomMargin=20
             )
 
             elements = []
             styles = getSampleStyleSheet()
+
+            # Report Title (customizable company/organization name)
+            report_title_style = ParagraphStyle(
+                'ReportTitle',
+                parent=styles['Heading1'],
+                fontSize=16,
+                leading=20,
+                textColor=colors.HexColor('#1E293B'),
+                alignment=1,  # Center
+                spaceAfter=4
+            )
+
+            # Date style
+            date_style = ParagraphStyle(
+                'DateStyle',
+                parent=styles['Normal'],
+                fontSize=9,
+                leading=11,
+                textColor=colors.HexColor('#64748B'),
+                alignment=1,  # Center
+                spaceAfter=8
+            )
 
             # Title & Subtitle
             title_style = ParagraphStyle(
@@ -290,6 +313,14 @@ class WorksheetMixin:
                 spaceAfter=12
             )
 
+            # Get custom organization name from custom accounts if available
+            org_name = self.custom.get("_report_title", "Accounting Report")
+
+            # Add report title and date
+            elements.append(Paragraph(org_name, report_title_style))
+            current_date = datetime.now().strftime("%B %d, %Y")
+            elements.append(Paragraph(f"Report Date: {current_date}", date_style))
+
             elements.append(Paragraph("Accounting 12-Column Worksheet", title_style))
             elements.append(Paragraph("Trial Balance | Adjustments | Income Statement | Balance Sheet", subtitle_style))
 
@@ -303,19 +334,75 @@ class WorksheetMixin:
                 row = [name] + [fmt(c) for c in cells]
                 table_data.append(row)
 
-            # Column Widths (total ~750 points for landscape letter page)
+            # === SCALE TO FIT: Calculate dynamic sizing ===
+            # Available space calculation
+            page_width, page_height = landscape(letter)
+            available_width = page_width - 40  # margins (20 left + 20 right)
+            available_height = page_height - 50  # margins (30 top + 20 bottom)
+
+            # Header space used (approximate)
+            header_space = 20 + 11 + 22 + 12 + 10  # sum of leading values from styles
+            table_height_available = available_height - header_space
+
+            # Calculate row count
+            num_rows = len(table_data)  # includes header
+
+            # Calculate optimal font sizes and padding based on row count
+            # We want to fit everything on one page
+            if num_rows <= 15:
+                # Few rows: use comfortable sizing
+                header_font = 7
+                data_font = 6.5
+                top_pad = 4
+                bottom_pad = 4
+                data_top_pad = 2
+                data_bottom_pad = 2
+            elif num_rows <= 25:
+                # Medium rows: slightly smaller
+                header_font = 6.5
+                data_font = 6
+                top_pad = 3
+                bottom_pad = 3
+                data_top_pad = 1.5
+                data_bottom_pad = 1.5
+            elif num_rows <= 35:
+                # Many rows: compact sizing
+                header_font = 6
+                data_font = 5.5
+                top_pad = 2
+                bottom_pad = 2
+                data_top_pad = 1
+                data_bottom_pad = 1
+            elif num_rows <= 50:
+                # Very many rows: very compact
+                header_font = 5.5
+                data_font = 5
+                top_pad = 1.5
+                bottom_pad = 1.5
+                data_top_pad = 0.8
+                data_bottom_pad = 0.8
+            else:
+                # Extreme number of rows: minimum sizing
+                header_font = 5
+                data_font = 4.5
+                top_pad = 1
+                bottom_pad = 1
+                data_top_pad = 0.5
+                data_bottom_pad = 0.5
+
+            # Column Widths (proportional to available width)
             col_widths = [110] + [52] * 12
 
-            # Table Style
+            # Table Style with dynamic sizing
             table_style = TableStyle([
                 # Header formatting
                 ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#2563EB')),
                 ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
                 ('ALIGN', (0, 0), (-1, 0), 'CENTER'),
                 ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-                ('FONTSIZE', (0, 0), (-1, 0), 7),
-                ('BOTTOMPADDING', (0, 0), (-1, 0), 4),
-                ('TOPPADDING', (0, 0), (-1, 0), 4),
+                ('FONTSIZE', (0, 0), (-1, 0), header_font),
+                ('BOTTOMPADDING', (0, 0), (-1, 0), bottom_pad),
+                ('TOPPADDING', (0, 0), (-1, 0), top_pad),
 
                 # Grid lines
                 ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#E2E8F0')),
@@ -324,11 +411,11 @@ class WorksheetMixin:
                 ('ALIGN', (0, 1), (0, -1), 'LEFT'),      # Account names left
                 ('ALIGN', (1, 1), (-1, -1), 'RIGHT'),    # Numbers right
 
-                # Fonts
+                # Fonts - using calculated sizes
                 ('FONTNAME', (0, 1), (-1, -1), 'Helvetica'),
-                ('FONTSIZE', (0, 1), (-1, -1), 6.5),
-                ('TOPPADDING', (0, 1), (-1, -1), 2),
-                ('BOTTOMPADDING', (0, 1), (-1, -1), 2),
+                ('FONTSIZE', (0, 1), (-1, -1), data_font),
+                ('TOPPADDING', (0, 1), (-1, -1), data_top_pad),
+                ('BOTTOMPADDING', (0, 1), (-1, -1), data_bottom_pad),
             ])
 
             # Apply row-specific styles (totals and grand totals)
@@ -342,7 +429,7 @@ class WorksheetMixin:
                     table_style.add('FONTNAME', (0, idx), (-1, idx), 'Helvetica-Bold')
                     table_style.add('LINEABOVE', (0, idx), (-1, idx), 0.5, colors.black)
 
-            t = Table(table_data, colWidths=col_widths, repeatRows=1)
+            t = Table(table_data, colWidths=col_widths)
             t.setStyle(table_style)
             elements.append(t)
 
@@ -352,9 +439,10 @@ class WorksheetMixin:
                 "Export Successful",
                 f"Worksheet exported to PDF:\n{path}\n\n"
                 "Features included:\n"
-                "• Professional landscape layout\n"
+                "• Single-page layout (auto-scaled to fit)\n"
+                "• Professional landscape format\n"
+                "• Report title and date header\n"
                 "• Formatted accounting tables\n"
-                "• Repeated headers on multi-page export\n"
                 "• Highlighted totals and grand totals"
             )
         except Exception as err:

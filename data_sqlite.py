@@ -76,8 +76,7 @@ class DataMixin(JsonDataMixin):
                                  f"Cannot read accounting_data.db:\n{err}\n\n"
                                  "The damaged file was kept as:\n" + os.path.basename(kept) +
                                  "\n\nThe app will start with empty data. "
-                                 "You can restore a file named accounting_data.backup.*.db "
-                                 "by renaming it to accounting_data.db.")
+                                 "You can restore from the backups folder using Tools → Backup Manager.")
             return
 
         data = {"entries": [{"date": d, "debit": dr, "credit": cr, "amount": a, "desc": ds, "adj": bool(adj)}
@@ -92,11 +91,13 @@ class DataMixin(JsonDataMixin):
 
     # ---------- saving ----------
     def _backup_db(self):
-        """Copy the database to accounting_data.backup.<time>.db, keep the newest 20."""
+        """Copy the database to backups/accounting_data.backup.<time>.db, keep the newest 20."""
         if not os.path.exists(DB_FILE):
             return
+        backup_dir = os.path.join(os.path.dirname(DB_FILE), "backups")
+        os.makedirs(backup_dir, exist_ok=True)
         stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S-%f")
-        path = os.path.join(os.path.dirname(DB_FILE), f"accounting_data.backup.{stamp}.db")
+        path = os.path.join(backup_dir, f"accounting_data.backup.{stamp}.db")
         src, dst = sqlite3.connect(DB_FILE), sqlite3.connect(path)
         try:
             src.backup(dst)
@@ -104,6 +105,19 @@ class DataMixin(JsonDataMixin):
             dst.close()
             src.close()
         self._cleanup_old_backups()
+
+    def _cleanup_old_backups(self):
+        """Keep only the 20 most recent backup files in the backups folder."""
+        backup_dir = os.path.join(os.path.dirname(DB_FILE), "backups")
+        if not os.path.exists(backup_dir):
+            return
+        backups = [f for f in os.listdir(backup_dir) if f.startswith("accounting_data.backup.") and f.endswith(".db")]
+        backups.sort(reverse=True)  # Newest first
+        for old_backup in backups[20:]:  # Keep only 20 most recent
+            try:
+                os.remove(os.path.join(backup_dir, old_backup))
+            except OSError:
+                pass
 
     def save(self):
         """Save to the database. Return True if saved, False if it failed (a dialog was shown)."""

@@ -128,18 +128,16 @@ class DataMixin:
             self.load_failed = False
         except json.JSONDecodeError as err:
             # Check if there's a backup we can restore from
-            backup_dir = os.path.dirname(DATA_FILE)
-            backups = [f for f in os.listdir(backup_dir) if f.startswith("accounting_data.backup.")]
+            backup_dir = os.path.join(os.path.dirname(DATA_FILE), "backups")
             backup_msg = ""
-            if backups:
-                backups.sort(reverse=True)
-                backup_msg = (
-                    f"\n\nFound {len(backups)} backup file(s).\n"
-                    "You can restore from a backup by:\n"
-                    "1. Closing this app\n"
-                    "2. Renaming a backup file to 'accounting_data.json'\n"
-                    "3. Restarting the app"
-                )
+            if os.path.exists(backup_dir):
+                backups = [f for f in os.listdir(backup_dir) if f.startswith("accounting_data.backup.") and f.endswith(".json")]
+                if backups:
+                    backups.sort(reverse=True)
+                    backup_msg = (
+                        f"\n\nFound {len(backups)} backup file(s) in the backups folder.\n"
+                        "You can restore from a backup using Tools → Backup Manager."
+                    )
 
             messagebox.showerror(
                 "Data File is Corrupted",
@@ -180,10 +178,12 @@ class DataMixin:
         if not os.path.exists(DATA_FILE):
             return
 
+        backup_dir = os.path.join(os.path.dirname(DATA_FILE), "backups")
+        os.makedirs(backup_dir, exist_ok=True)
+
         # If load failed, copy the bad file to unreadable.* and don't create a normal backup
         if getattr(self, 'load_failed', False):
             timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S-%f")
-            backup_dir = os.path.dirname(DATA_FILE)
             backup_name = f"accounting_data.unreadable.{timestamp}.json"
             backup_path = os.path.join(backup_dir, backup_name)
             try:
@@ -194,8 +194,7 @@ class DataMixin:
             return
 
         # Normal backup: check if content is same as newest backup
-        backup_dir = os.path.dirname(DATA_FILE)
-        backups = [f for f in os.listdir(backup_dir) if f.startswith("accounting_data.backup.")]
+        backups = [f for f in os.listdir(backup_dir) if f.startswith("accounting_data.backup.") and f.endswith(".json")]
         if backups:
             backups.sort(reverse=True)  # Newest first
             newest_backup = os.path.join(backup_dir, backups[0])
@@ -240,8 +239,10 @@ class DataMixin:
 
     def _cleanup_old_backups(self):
         """Keep only the MAX_BACKUPS most recent backup files."""
-        backup_dir = os.path.dirname(DATA_FILE)
-        backups = [f for f in os.listdir(backup_dir) if f.startswith("accounting_data.backup.")]
+        backup_dir = os.path.join(os.path.dirname(DATA_FILE), "backups")
+        if not os.path.exists(backup_dir):
+            return
+        backups = [f for f in os.listdir(backup_dir) if f.startswith("accounting_data.backup.") and f.endswith(".json")]
         backups.sort(reverse=True)  # Newest first
 
         for old_backup in backups[MAX_BACKUPS:]:
