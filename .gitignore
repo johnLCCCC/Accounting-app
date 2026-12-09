@@ -230,3 +230,12 @@ accounting_data.unreadable.*.json
 
 # Assistant tooling (not part of the app; contains a large .exe)
 .claude/
+
+# Ignore all .db and SQLite files anywhere in the repo
+*.db
+*.sqlite
+*.sqlite3
+
+# Or ignore a specific file or folder
+database.db
+data/
