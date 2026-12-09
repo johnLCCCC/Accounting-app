@@ -235,7 +235,3 @@ accounting_data.unreadable.*.json
 *.db
 *.sqlite
 *.sqlite3
-
-# Or ignore a specific file or folder
-database.db
-data/
