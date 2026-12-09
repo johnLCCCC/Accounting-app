@@ -388,7 +388,7 @@ class App(DataMixin, StyleMixin, JournalMixin, LedgerMixin, WorksheetMixin):
         lb.selection_set(0)
         lb.activate(0)
 
-        def do_restore(event=None):
+        def do_restore(_event=None):
             sel = lb.curselection()
             if sel:
                 chosen = paths[sel[0]]
@@ -400,8 +400,8 @@ class App(DataMixin, StyleMixin, JournalMixin, LedgerMixin, WorksheetMixin):
 
         btns = tk.Frame(win)
         btns.pack(pady=(0, 10))
-        ttk.Button(btns, text="Restore Selected", command=do_restore).pack(side="left", padx=5)
-        ttk.Button(btns, text="Close", command=win.destroy).pack(side="left", padx=5)
+        tk.Button(btns, text="Restore Selected", command=do_restore).pack(side="left", padx=5)
+        tk.Button(btns, text="Close", command=win.destroy).pack(side="left", padx=5)
 
         win.update_idletasks()
         try:
