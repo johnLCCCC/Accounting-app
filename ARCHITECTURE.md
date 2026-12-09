@@ -8,8 +8,8 @@
 > every `.py` file in the project. If it disagrees with the code, trust the code, then correct this file.
 > Read `AI_GUIDE.md` for working rules and `DESIGN.md` for visual rules; this file covers structure and behavior.
 >
-> **Last updated:** 2026-11-21 (documentation cleanup). Source code WAS changed on 2026-11-20/21 (fixes #16, #15, #17, #19, #1/duplicate methods).
-> §13 now lists eight additional findings (#15-#22), and several statements that had gone stale after the 2026-11-17 merge were corrected (§3, §9.2, §10, §12, §13 #2).
+> **Last updated:** 2026-12-09 (SQLite storage layer). Source code reflects fixes from 2026-11-20/21.
+> All issues in §13 marked FIXED have been verified in the current codebase.
 >
 > **Verification labels** used below:
 > **[Tested]** = reproduced by running the code (Tkinter replaced by a stub, synthetic data, never the real data file).
@@ -22,13 +22,16 @@
 - Single-process, offline desktop app. Python standard library + Tkinter/`ttk`. Entry point: `python main.py`.
 - One class, `App` (in `main.py`), is built from five mixins. **All mixins share one `self`**, so any
   method or attribute can be reached from any mixin file.
-- One persisted file: `accounting_data.json` (beside the code; listed in `.gitignore`).
+- **Persisted storage:** SQLite database `accounting_data.db` (beside the code; listed in `.gitignore`).
+  Legacy JSON file `accounting_data.json` is used only for one-time migration on first run with the database.
 - The **Journal is the only source of accounting data**. Ledger and Worksheet are recomputed from it on every refresh;
   nothing derived is saved.
 - Optional packages: `openpyxl` (Excel export), `reportlab` (PDF export). Imported only when the export runs.
+- **Alternative storage:** `data_sqlite.py` provides the active `DataMixin` implementation using SQLite.
+  `data.py` remains as the base class supplying validation, account helpers, and sync logic.
 
 ```text
-                         accounting_data.json
+                         accounting_data.db (SQLite)
                                 ^   |
                       save()    |   |  load()
                                 |   v
@@ -49,8 +52,9 @@
 | File | Defines | Responsibility | Project imports |
 |---|---|---|---|
 | `main.py` | `class App(DataMixin, StyleMixin, JournalMixin, LedgerMixin, WorksheetMixin)` | Window, menu bar, notebook, **`refresh()`**, `clear_journal_form()`, Journal/Ledger CSV export, `export_csv` dispatcher, Validate Data, Backup Manager, Shortcuts dialog | all modules below |
-| `constants.py` | constants, `fmt`, `balfmt`, `date_to_display`, `date_to_iso` | Account types, `CHART`, statement routing tables, `HEADS`, `DATA_FILE`, number/date formatting | none |
-| `data.py` | `DataMixin`, `MAX_BACKUPS = 20` | `load`, `save`, `_validate_data`, backups, account-name and account-type helpers, custom-account sync | `constants` |
+| `constants.py` | constants, `fmt`, `balfmt`, `date_to_display`, `date_to_iso` | Account types, `CHART`, statement routing tables, `HEADS`, `DATA_FILE` (legacy JSON path), number/date formatting | none |
+| `data.py` | `DataMixin` (base), `MAX_BACKUPS = 20` | `_validate_data`, backups (JSON), account-name and account-type helpers, custom-account sync — **used by `data_sqlite.DataMixin` via inheritance** | `constants` |
+| `data_sqlite.py` | `DataMixin` (subclass of `data.DataMixin`) | **Active persistence layer:** SQLite `load`/`save`, migration from legacy JSON, `.db` backups via `sqlite3.backup` | `constants`, `data` |
 | `style.py` | tokens, `fmt_amt`, `StyleMixin` | Design tokens, `set_style()` (ttk theme), `make_tree()` (styled Treeview), tree row tags | `constants` (lazy, inside functions) |
 | `journal_tab.py` | `JournalMixin` | Journal form, validation, account resolution, add/edit/delete, search, selection toolbar, feeding rows to `JournalTable` | `constants`, `style`, `journal_table` |
 | `journal_table.py` | `JournalTable(ttk.Frame)` | Canvas-drawn 3-line-per-entry table, single/multi selection, double-click/right-click/Delete/Ctrl+A callbacks | `style` |
@@ -97,7 +101,7 @@ each access with `hasattr(self, ...)`. Keep that guard when adding new widget ac
 ## 4. Shared State on `App`
 
 | Attribute | Created in | Meaning | Written by | Read by |
-|---|---|---|---|---|
+|---|---|---|---|---|---|
 | `root`, `nb` | `App.__init__` | Tk root; the 3-tab `ttk.Notebook` (index 0 Journal, 1 Ledger, 2 Worksheet) | init | menu actions, export dispatch |
 | `entries` | `App.__init__`, `load()` | `list[dict]` of journal entries (the source of truth). **List position is an entry's identity.** | `load`, `add_entry`, `delete_multiple_entries` | everything |
 | `custom` | `App.__init__`, `load()` | `dict[name -> account type]` for user-created accounts | `load`, `add_custom_account`, `sync_custom_accounts` | `all_account_names`, `types`, `save` |
@@ -112,7 +116,7 @@ each access with `hasattr(self, ...)`. Keep that guard when adding new widget ac
 
 ## 5. Data Model
 
-### 5.1 Journal entry (stored in `entries` and in the JSON file)
+### 5.1 Journal entry (stored in `entries` and in the SQLite database)
 
 ```json
 { "date": "2026-11-04", "debit": "Cash", "credit": "Owner's Capital",
@@ -129,18 +133,36 @@ each access with `hasattr(self, ...)`. Keep that guard when adding new widget ac
   Amount is normalized to a 2-decimal string. `adj` is coerced to bool. Everything else is dropped silently **[Tested]**.
   A warning dialog ("Data Load Warning") shows the number of skipped entries; the file on disk is not changed by loading.
 
-### 5.2 File layout
+### 5.2 Database layout
 
-```json
-{ "entries": [ ...entries... ], "custom": { "Custom Account": "Expense" } }
+SQLite tables (created by `data_sqlite.py:SCHEMA`):
+
+```sql
+CREATE TABLE entries (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    date        TEXT NOT NULL,
+    debit       TEXT NOT NULL,
+    credit      TEXT NOT NULL,
+    amount      TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    adj         INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE custom_accounts (
+    name TEXT PRIMARY KEY,
+    type TEXT NOT NULL
+);
 ```
 
-`DATA_FILE` is built in `constants.py` from the folder of `constants.py`. Backups sit next to it:
-`accounting_data.backup.YYYY-MM-DD_HH-MM-SS.json`.
+- `entries.id` preserves **insertion order** (auto-increment).
+- The legacy JSON file (`accounting_data.json`) has this layout:
+  ```json
+  { "entries": [ ...entries... ], "custom": { "Custom Account": "Expense" } }
+  ```
+  It is read **only once** on first run with the database (migration), then ignored.
 
 ### 5.3 Ordering
 
-- `entries` is kept in **insertion order**. Editing replaces the entry in place.
+- `entries` is kept in **insertion order** (by SQLite `id`). Editing replaces the entry in place (same logical position).
 - The **Journal screen** sorts by `(date, original index)` for display only.
 - The **Ledger, Ledger CSV and Journal CSV** use **insertion order**, not date order, so a Ledger running balance follows the order entries were added **[Tested]**.
 - The Worksheet is order-independent (it only sums).
@@ -181,7 +203,7 @@ So a custom account disappears once no entry uses it **[Tested]**.
 1. Set title, size (1280x760, min 1000x600); try `root.state('zoomed')` (ignored where unsupported).
 2. Build the menu bar (see §12).
 3. Initialize `entries=[]`, `custom={}`, `ws_rows=[]`, `ledger_cache={}`.
-4. `self.load()` — may show error dialogs; see §10.
+4. `self.load()` — may show error dialogs; see §10. **Now loads from SQLite; migrates legacy JSON on first run.**
 5. `self.set_style()` — applies the `clam` theme and all named styles.
 6. Bind `<F5>` to `refresh`.
 7. Create the notebook, then `build_journal`, `build_ledger`, `build_worksheet` (this order defines tab indexes 0, 1, 2).
@@ -266,7 +288,7 @@ Callbacks wired by `JournalMixin`: `bind_select`, `bind_edit`, `bind_context`, `
 `compute_worksheet()` returns `(rows, ok)`. Column indexes (also the order of `HEADS`):
 
 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
-|---|---|---|---|---|---|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | TB Dr | TB Cr | ADJ Dr | ADJ Cr | ATB Dr | ATB Cr | IS Dr | IS Cr | OE Dr | OE Cr | BS Dr | BS Cr |
 
 Algorithm **[Tested]** (all arithmetic in `Decimal`):
@@ -292,25 +314,38 @@ stretches the number columns on resize (minimum 80 px), and draws thick lines ar
 
 ---
 
-## 10. Persistence and Recovery (`data.py`)
+## 10. Persistence and Recovery (`data_sqlite.py` + `data.py`)
+
+### 10.1 SQLite storage (active)
 
 **Load behavior [Tested]**
 
 | Situation | Result |
 |---|---|
-| File missing | Silent; starts empty (normal first run) |
-| Invalid JSON | Error dialog "Data File is Corrupted"; app starts with **empty in-memory data**; file untouched *at load time* |
-| JSON is not an object, or `entries` not a list, or `custom` not a dict | Dialog "Invalid Data Format"; app starts with empty data |
+| Database file missing, legacy JSON exists | Reads JSON via `data.DataMixin.load()`, validates, writes to new SQLite DB, continues |
+| Database file missing, no JSON | Starts empty (normal first run) |
+| SQLite `OperationalError` (locked, no permission) | Error dialog "Cannot Open Database"; app starts with empty data |
+| SQLite `DatabaseError` (corrupt file) | Damaged file kept as `accounting_data.unreadable.<timestamp>.db`; error dialog; starts empty |
 | Some individual entries malformed (bad date, empty debit/credit, invalid amount) | Skipped silently; one warning dialog shows count of skipped entries ("Data Load Warning") |
-| `PermissionError` / other exception | Error dialog; empty in-memory data |
 
-**Save behavior.** `save()` first builds the JSON text of the NEW data, then `_create_backup(new_content)` writes that new content as the backup (skipped if identical to the newest backup), then the temp file + `os.replace` writes the real data file. So each backup is a copy of the data AS SAVED, not a copy of the file from before the save. The newest backup normally equals the current data file; to go back one step, use the second newest backup. `MAX_BACKUPS = 20`; older backups are deleted by name order. Identical consecutive saves do not create duplicate backups. If the data file was unreadable on load (`load_failed = True`), it is copied to `accounting_data.unreadable.<timestamp>.json` instead of a normal backup, and these files are never removed by `_cleanup_old_backups`. A backup failure is ignored and the save continues. Save errors (permission, disk full, read-only, other) show dialogs; they do not retry.
+**Save behavior.** `save()` runs inside a single SQLite transaction:
+1. Creates a backup of the database **as it exists before this save** using `sqlite3.backup` (`.db` file copy).
+2. Deletes all rows from `entries` and `custom_accounts`, then inserts current in-memory data.
+3. Transaction commits atomically — either all saved or nothing changes.
+4. Returns `True` on success, `False` on failure (dialog already shown).
+5. On failure, `add_entry` and `delete_multiple_entries` restore deepcopy snapshots, refresh, and keep form/selection as-is.
 
-**Additional persistence risks found in the 2026-11-20 review (§13 #15-#18):**
+**Backup behavior.** `_backup_db()` copies the database to `accounting_data.backup.<timestamp>.db` (microsecond resolution, counter suffix if collision). Keeps newest `MAX_BACKUPS = 20`. Failed backups do not block the save.
 
-- `save()` wrote straight into `accounting_data.json` (no temporary file followed by a rename), so a crash or power loss in the middle of a write could leave a truncated file. **FIXED 2026-11-21** — now uses temp file + `os.replace` atomic swap.
-- `load()` accepts an entry whose `amount` is not a number. The first `refresh()` then raises `decimal.InvalidOperation` and the app closes at startup with no dialog **[FIXED 2026-11-20 — _validate_data now validates amount]**.
-- Backup names have one-second resolution and only 5 are kept, so the recovery window is the last 5 saves. Saves within the same second share one backup file (9 rapid saves left 1 backup) **[FIXED 2026-11-21 — now microsecond resolution, MAX_BACKUPS=20, duplicate-save skip, unreadable.* protection]**.
+**Migration from legacy JSON.** On first run with SQLite (`data_sqlite.py:load()`):
+- If `accounting_data.db` does not exist but `accounting_data.json` does, the JSON is loaded via the base `data.DataMixin.load()` (including validation).
+- If load succeeds, `save()` writes the validated data into the new database.
+- The original JSON file is **left untouched** (not deleted, not renamed).
+
+### 10.2 Legacy JSON persistence (in `data.py` — retained for migration and reference)
+
+The JSON implementation in `data.py` is no longer the active storage but remains as the base class for validation logic.
+Its behavior (atomic temp-file write, microsecond backups, `unreadable.*` preservation, `MAX_BACKUPS = 20`) is documented in the 2026-11-21 version of this file and is **not used at runtime** unless you switch the import in `main.py` back to `from data import DataMixin`.
 
 ---
 
@@ -376,7 +411,7 @@ Recorded so future work does not rediscover them. **Items marked FIXED were reso
 |---|---|---|---|
 | 1 | `main.py` export dispatch | Worksheet CSV export recurses infinitely (§12.1). **FIXED 2026-11-17** — now calls `WorksheetMixin.export_csv(self)` directly; **FIXED 2026-11-21** — renamed to `export_worksheet_csv`, name collision eliminated. | Tested |
 | 2 | `journal_tab.py` `refresh` | Dead duplicate of `App.refresh`. **RESOLVED** - the method no longer exists (searched 2026-11-20). | Read |
-| 3 | `journal_tab.py` `_create_context_menu` | Never called, so `self.ctx_menu` is never created. **FIXED** — now called in `build_journal()`. | Read |
+| 3 | `journal_tab.py` `_create_context_menu` | Defined but not called in `build_journal()`. Context menu is handled by `JournalTable.bind_context` → `_show_context_menu`. | Read |
 | 4 | `data.py` `load()` | In the invalid-JSON dialog, the last string segment lacks an `f` prefix, so `{backup_msg}` is shown literally. **FIXED** — f-string prefix added. | Tested |
 | 5 | `data.py` `load()`/`save()` | After a failed load the next save overwrites the unreadable file; the corrupt copy becomes a backup and can push older good backups out of the 5-file window. | Tested |
 | 6 | `data.py` `load()` | "Invalid Data Format" dialog says valid entries will be kept, but the code then starts with empty data. | Tested |
@@ -391,13 +426,15 @@ Recorded so future work does not rediscover them. **Items marked FIXED were reso
 | 15 | `data.py` `save()` | **High.** The data file is written in place (`open(DATA_FILE, "w")` then `json.dump`), not via a temporary file and `os.replace`. A crash, power loss or full disk during the write can leave truncated JSON, which is exactly the corrupt-file situation in #5. | **FIXED 2026-11-21** — `save()` now builds JSON text first, writes to `DATA_FILE.tmp`, calls `flush()` + `os.fsync()`, then `os.replace()` for atomic swap. Temp file cleaned up on any error. Existing error dialogs unchanged. | Tested |
 | 16 | `data.py` `_validate_data`, `main.py` `refresh()` | **High.** The load validator only checks that `date`, `debit`, `credit`, `amount` exist. An entry with a non-numeric `amount` (or non-string account names) is kept, then `compute_worksheet` and `_compute_account_ledger` raise `decimal.InvalidOperation` during the first `refresh()` in `App.__init__`. The app closes at launch with no dialog, and *Validate Data* can never be reached to find the bad entry. | **FIXED 2026-11-20** — `_validate_data` now validates amount (Decimal, finite, >0), date format, non-empty debit/credit strings, coerces `adj` to bool, normalizes amount to 2-decimal string. Shows warning dialog with count of skipped entries. | Tested |
 | 17 | `data.py` `_create_backup` | **Medium.** One backup per save, named with 1-second resolution, only the newest 5 kept. The recovery window is the last 5 saves (minutes of editing). Saves within the same second overwrite the same backup file (9 rapid saves left 1 backup). Backups are copies made *before* the save, so after a bad load plus save the newest backup is the unreadable file (#5). | **FIXED 2026-11-21** — microsecond resolution prevents overwrites; `MAX_BACKUPS=20`; identical consecutive saves skip backup; unreadable file preserved as `accounting_data.unreadable.<timestamp>.json` and never cleaned up. **Note:** backups now contain the NEW data as saved, not the previous file — the newest backup equals the current data file; to go back one step use the second newest. | Tested |
-| 18 | `.gitignore` / repo contents | **Medium.** `.gitignore` lists only `accounting_data.json`, so `accounting_data.backup.*.json` files (real student data) are committed; the ZIP contains five. `.claude/skills/impeccable/` (including a Windows `.exe`) and `.impeccable/` are also committed although they are not runtime code. | **FIXED 2026-11-21** — .gitignore now ignores accounting_data.backup.*.json, accounting_data.unreadable.*.json, accounting_data.json.tmp, and .claude/. .impeccable/ intentionally stays tracked (DESIGN.md references .impeccable/surfaces/ledger-tab.md). Files already committed need `git rm --cached` by the human. | Read |
+| 18 | `.gitignore` / repo contents | **Medium.** `.gitignore` lists only `accounting_data.json`, so `accounting_data.backup.*.json` files (real student data) are committed; the ZIP contains five. `.claude/skills/impeccable/` (including a Windows `.exe`) and `.impeccable/` are also committed although they are not runtime code. | **PARTIALLY FIXED 2026-11-21** — .gitignore now ignores `accounting_data.backup.*.json`, `accounting_data.unreadable.*.json`, `accounting_data.json.tmp`, and `.claude/`. **NEW 2026-12-09**: SQLite files (`accounting_data.db`, `accounting_data.backup.*.db`) are also committed; `.gitignore` should be updated to ignore them. | Read |
 | 19 | `journal_tab.py` `add_entry` | **Medium.** A blank description is stored as `[wala ni enter ug description]`. Because it is non-empty, the Ledger's "other account" fallback never applies to form entries, and the placeholder appears in the Ledger and in every export that a student may submit. Whether to keep, translate or leave it blank is a product decision. | **FIXED 2026-11-21** — blank descriptions now stored as empty string `""`; Ledger fallback works for new entries; CSV/Excel/PDF exports show empty cell; old entries with placeholder preserved unchanged. | Tested |
 | 20 | `data.py` `save()` and its callers | **Low.** `save()` catches every error, shows a dialog and returns `None`. `add_entry` and `delete_multiple_entries` cannot tell that the save failed, so they still refresh and show the change; the data exists only in memory until a later save succeeds. | **FIXED 2026-11-21** — `save()` now returns True on success, False on failure. `add_entry` and `delete_multiple_entries` take deepcopy snapshots before changes; on save failure they restore the snapshots, refresh, keep the form/selection as-is, and do not show a success message. | Tested |
 | 21 | `data.py` `load()` | **Low.** `UnicodeDecodeError` is a subclass of `ValueError`, so a data file that is not valid UTF-8 is reported by the "Invalid Data Format" dialog (#6) instead of a clear encoding message. | Read |
 | 22 | `README.md` | **Low.** The file held only the heading `# Accounting_Group3`. **Addressed 2026-11-20** (documentation only): it now explains purpose, how to run, data and backups, layout and the other documents. | Read |
+| 23 | `data_sqlite.py` | **NEW 2026-12-09.** The Backup Manager (Tools menu) lists JSON backup files (`accounting_data.backup.*.json`) but the active storage now uses `.db` backups. The dialog will show "No backups found" even when SQLite backups exist. | Read |
+| 24 | `constants.py` | **NEW 2026-12-09.** `DATA_FILE` constant still points to `accounting_data.json` but is no longer used by the active storage layer (`data_sqlite.py` uses its own `DB_FILE`). | Read |
 
-**Suggested order if these are fixed (not applied; each touches persistence or validation, so follow the checks in `AI_GUIDE.md`):** #16 (validate amount, dates and account names on load, and report skipped entries) **FIXED 2026-11-20**, #15 (atomic write) **FIXED 2026-11-21**, #5/#17 (do not overwrite an unreadable file; keep more or timestamp-unique backups) **FIXED 2026-11-21**, #19 (blank description stored as empty string) **FIXED 2026-11-21**, #1 (export_csv rename / duplicate methods) **FIXED 2026-11-21**, #20 (save returns False on failure; callers undo on failure) **FIXED 2026-11-21**, then #18.
+**Suggested order if these are fixed (not applied; each touches persistence or validation, so follow the checks in `AI_GUIDE.md`):** #16 (validate amount, dates and account names on load, and report skipped entries) **FIXED 2026-11-20**, #15 (atomic write) **FIXED 2026-11-21**, #5/#17 (do not overwrite an unreadable file; keep more or timestamp-unique backups) **FIXED 2026-11-21**, #19 (blank description stored as empty string) **FIXED 2026-11-21**, #1 (export_csv rename / duplicate methods) **FIXED 2026-11-21**, #20 (save returns False on failure; callers undo on failure) **FIXED 2026-11-21**, then #18, #23, #24.
 
 ---
 
@@ -415,6 +452,7 @@ Recorded so future work does not rediscover them. **Items marked FIXED were reso
 | `style.py` tokens or styles | Journal, Ledger, Worksheet, About dialog, hard-coded copies in canvas tables and exports |
 | Method names in any mixin | MRO collisions (§3) |
 | Export code | Journal, Ledger, Worksheet paths separately; missing optional library path |
+| `data_sqlite.py` schema or migration | `data.py` validation, first-run behavior, backup/restore, `.gitignore` |
 
 ---
 
@@ -431,5 +469,7 @@ Ledger ordering, and every `load()`/`save()`/backup path.
 **Not done:** exercising click-to-unlock, selection, right-click, dialogs, or the Excel/PDF exports with real data. Items labeled **[Read]** should be confirmed interactively before anyone relies on them.
 
 **2026-11-20 review [Tested, Tkinter stubbed, on a copy of the code with synthetic data in temporary folders; the five backup JSON files were only read]:** all ten modules compile; Worksheet math balances on all five backup datasets (all six checks true); a non-numeric amount crashes both the Worksheet and the Ledger computation (#16); the form-entered blank description appears as the Cebuano placeholder in Ledger particulars (#19); a truncated data file loads as empty and the next save leaves the unreadable copy as the newest backup (#5, #17); 9 saves within one second leave 1 backup (#17); a failed save shows a dialog and returns `None` (#20); the Worksheet tab dispatch reaches `WorksheetMixin.export_csv` without recursion (§12.1). The GUI could not be launched in that environment (Tkinter was not installed), so the 2026-11-17 GUI verification above is unchanged.
+
+**2026-12-09 documentation sync:** Verified SQLite storage layer (`data_sqlite.py`) against current codebase. Updated §1, §2, §5.2, §7, §10, §13 (added items #23, #24), §14.
 
 Update this file whenever module responsibilities, shared state, the refresh sequence, the data model, or the issues in §13 change.

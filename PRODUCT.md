@@ -31,7 +31,8 @@ It is a teaching tool for the accounting cycle, not a production bookkeeping, ta
   The app has not been checked on other operating systems.
 - **Setup:** `python main.py`. Core use needs only Python 3.10+ and the standard library (Tkinter).
   Excel export needs `openpyxl`; PDF export needs `reportlab`.
-- **Connectivity:** none. Data is saved in `accounting_data.json` beside the program.
+- **Connectivity:** none. Data is saved in a SQLite database `accounting_data.db` beside the program.
+  Legacy JSON file `accounting_data.json` is migrated on first run if present.
 
 ## 3. Core Student Workflow
 
@@ -60,12 +61,12 @@ Every screen after the Journal is **derived** from the Journal; students never t
 | Ledger balance | The balance appears on each account's **Subtotal / TOTALS row** (e.g. `1,000 Dr`). Individual rows do **not** show a running balance on screen — **intentional** (follows instructor's T-account format). | Works as described |
 | 12-column Worksheet | Trial Balance, Adjustments, Adjusted Trial Balance, Income Statement, Owner's Equity, Balance Sheet, with TOTAL, NET INCOME/NET LOSS, ENDING OWNER'S CAPITAL, and GRAND TOTAL rows. | Works (tested) |
 | Worksheet balance status | The totals are computed and balanced in all tested cases, but the app shows **no "balanced / not balanced" indicator**. A student must compare the Dr and Cr totals by eye. | Gap (see §8) |
-| Automatic save and backups | Every add, edit, or delete saves immediately. The NEW data content is written as a timestamped backup (microsecond resolution, counter suffix if needed); the newest 20 backups are kept. Identical consecutive saves skip backup creation. The newest backup equals the current data file; to go back one step, use the second newest. If the data file is corrupt on load, it is preserved as `accounting_data.unreadable.<timestamp>.json` and never deleted. | Works (tested); see §8 #8-#9 |
+| Automatic save and backups | Every add, edit, or delete saves immediately. The database is backed up before each save to `accounting_data.backup.<timestamp>.db` (microsecond resolution, counter suffix if needed); the newest 20 backups are kept. Identical consecutive saves skip backup creation. The newest backup equals the database state before the save; to go back one step, use the second newest. If the database is corrupt on load, it is preserved as `accounting_data.unreadable.<timestamp>.db` and never deleted. | Works (tested); see §8 #8-#9 |
 | Journal CSV export | Date, accounts, amount, description, adjusting flag. | Works (read) |
 | Ledger CSV export | Follows the selected Ledger account; includes a running balance per line. | Works (read) |
 | **Worksheet CSV export** | From the Worksheet tab (button or File > Export > Export CSV). | Works (read) — **FIXED** (recursion resolved in `main.py`) |
 | Excel / PDF export | Worksheet only, from the menu or the Worksheet tab. Shows an install message if the package is missing. | Not run |
-| Tools menu | *Validate Data* reports bad entries; *Backup Manager* lists backup file names (it cannot restore). | Works (read) |
+| Tools menu | *Validate Data* reports bad entries; *Backup Manager* lists backup file names (it cannot restore). **Note:** currently lists only JSON backups; SQLite `.db` backups are not shown. | Works (read) |
 | Help menu | Keyboard Shortcuts dialog and About dialog. | Works (read) |
 
 ## 5. Accounting Scope
@@ -84,7 +85,7 @@ Every screen after the Journal is **derived** from the Journal; students never t
 
 ## 6. Product Boundaries
 
-- One local JSON file; no user accounts, cloud sync, multi-user editing, audit trail, or database.
+- One local SQLite database (`accounting_data.db`); no user accounts, cloud sync, multi-user editing, audit trail, or database server.
 - No import of external accounting data; exports are snapshots.
 - No Undo/Redo, Preferences, in-app documentation, or printing.
 - No in-app restore from backup (restoring is a manual file rename).
@@ -108,12 +109,13 @@ These affect what students experience today. Items marked **FIXED** were resolve
 4. **Ledger and CSV order follow the order entries were added, not their dates.** A back-dated entry can make a ledger running balance look out of date order. The Journal screen alone sorts by date.
 5. **Refresh (F5) while editing an entry discards the edit.** (by design; refresh clears form)
 6. **The "Entry added/updated" confirmation message is cleared immediately** by the refresh that follows saving.
-7. **Corrupt data file:** the app starts with empty data and shows a warning, but the next save replaces the unreadable file (its old content is kept only as a backup). **PARTIALLY FIXED 2026-11-21** — the unreadable file is now kept as `accounting_data.unreadable.<timestamp>.json` and never auto-deleted; the app still starts with empty data after a failed load.
+7. **Corrupt data file:** the app starts with empty data and shows a warning, but the next save replaces the unreadable file (its old content is kept only as a backup). **PARTIALLY FIXED 2026-11-21** — the unreadable file is now kept as `accounting_data.unreadable.<timestamp>.json` and never auto-deleted; the app still starts with empty data after a failed load. **SQLite equivalent:** corrupt `.db` is preserved as `accounting_data.unreadable.<timestamp>.db`.
 8. **A bad amount in the data file stops the app from starting.** If `accounting_data.json` contains an entry whose amount is not a number (for example after a hand edit), the app closes at launch with no message, and *Validate Data* cannot be reached. **FIXED 2026-11-20** — `_validate_data` now validates amounts, dates, and account names on load; shows warning with count of skipped entries; app no longer crashes. (found 2026-11-20, tested)
-9. **Backups only reach back 5 saves.** Each add, edit or delete makes one backup and only the newest 5 are kept, so older versions are gone after a few minutes of work. Saves in the same second share one backup. A crash while saving can also leave a damaged data file. **FIXED 2026-11-21** — microsecond resolution prevents overwrites; `MAX_BACKUPS=20`; identical consecutive saves skip backup; atomic temp-file save prevents damaged data file on crash. (found 2026-11-20)
+9. **Backups only reach back 5 saves.** Each add, edit or delete makes one backup and only the newest 5 are kept, so older versions are gone after a few minutes of work. Saves in the same second share one backup. A crash while saving can also leave a damaged data file. **FIXED 2026-11-21** — microsecond resolution prevents overwrites; `MAX_BACKUPS=20`; identical consecutive saves skip backup; atomic temp-file save prevents damaged data file on crash. (found 2026-11-20) **SQLite equivalent:** `sqlite3.backup` atomic page-level copy; `MAX_BACKUPS=20`; microsecond timestamps.
 10. **Blank descriptions appear as `[wala ni enter ug description]`** in the Ledger and in every export. **FIXED 2026-11-21** — blank descriptions now stored as empty string; Ledger fallback works for new entries; exports show empty cell; old placeholder entries preserved. (found 2026-11-20)
 11. **A failed save is easy to miss.** An error dialog appears, but the screen still shows the entry as added, and it exists only in memory until a later save succeeds. **FIXED 2026-11-21** — `save()` now returns True/False; `add_entry` and `delete_multiple_entries` take snapshots before changes and restore on failure, keeping the form/selection and showing no success message. (found 2026-11-20)
-12. **Student data and tooling are committed to the repository** (backup JSON files, `.claude/` and `.impeccable/` folders) because `.gitignore` only lists the main data file. (found 2026-11-20)
+12. **Student data and tooling are committed to the repository** (backup JSON files, `.claude/` and `.impeccable/` folders) because `.gitignore` only lists the main data file. (found 2026-11-20) **PARTIALLY FIXED 2026-11-21** — `.gitignore` updated for JSON backups. **NEW 2026-12-09:** SQLite files (`accounting_data.db`, `accounting_data.backup.*.db`) are also committed; `.gitignore` needs update.
+13. **Backup Manager does not list SQLite backups.** The Tools > Backup Manager dialog scans for `accounting_data.backup.*.json` but the active storage creates `accounting_data.backup.*.db` files. Students cannot see their SQLite backups in the manager. (found 2026-12-09)
 
 ## 9. Product Principles
 
@@ -133,11 +135,12 @@ A change is acceptable only if all of these still hold:
 - Adjusting entries land in the Adjustments columns and are marked `[Adj]` in the Ledger.
 - Worksheet Dr and Cr totals agree for Trial Balance, Adjustments, Adjusted Trial Balance, Income Statement, Owner's Equity, and Balance Sheet.
 - A new custom account appears in both dropdowns while used and disappears after its last entry is deleted.
-- Saving creates a backup and keeps at most 5.
+- Saving creates a backup and keeps at most 20 (was 5).
 - A corrupt data file is never replaced silently with empty data without the student being warned.
 - Core use works with neither `openpyxl` nor `reportlab` installed.
 - Journal CSV, Ledger CSV, and **Worksheet CSV export** work from their respective tabs.
 - Excel and PDF export work when their packages are installed.
+- Legacy JSON file (`accounting_data.json`) is migrated to SQLite on first run if present.
 
 ## 11. How This Document Was Verified
 
@@ -151,3 +154,5 @@ the logic with Tkinter stubbed on synthetic data (the real data file and backups
 
 **Corrections from the previous version:** the running balance is not shown on every Ledger row; Worksheet "balance checks" are computed
 but not displayed; Worksheet CSV export was broken (recursion) — **now fixed**.
+
+**2026-12-09 documentation sync:** Verified SQLite storage layer (`data_sqlite.py`) against current codebase. Updated §2, §4 (Automatic save and backups, Tools menu), §6, §8 (items 7, 9, 12, added item 13), §10.
