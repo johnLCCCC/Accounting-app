@@ -286,20 +286,174 @@ class App(DataMixin, StyleMixin, JournalMixin, LedgerMixin, WorksheetMixin):
         else:
             messagebox.showinfo("Validation", "All entries valid.")
 
+    # ---------- Backup Manager ----------
+    def _find_backups(self):
+        """Return [(path, mtime)] of backup files beside the live DB, newest first."""
+        from data_sqlite import DB_FILE
+        live = os.path.abspath(DB_FILE)
+        folder = os.path.dirname(live)
+        found = []
+        for name in os.listdir(folder):
+            path = os.path.join(folder, name)
+            if os.path.abspath(path) == live or not os.path.isfile(path):
+                continue
+            low = name.lower()
+            # skip the safety copies we make before a restore
+            if "prerestore" in low:
+                continue
+            if "backup" in low and low.endswith((".db", ".sqlite", ".sqlite3", ".bak")):
+                found.append((path, self._backup_time(path)))
+        found.sort(key=lambda x: x[1], reverse=True)
+        return found
+
+    @staticmethod
+    def _backup_time(path):
+        """When a backup was saved: read from its file name (accounting_data.backup.<date>_<time>.db),
+        falling back to the file's modified time if the name has no timestamp."""
+        import re
+        from datetime import datetime
+        m = re.search(r"(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})(?:-(\d+))?", os.path.basename(path))
+        if m:
+            try:
+                ts = datetime.strptime(f"{m.group(1)} {m.group(2)}:{m.group(3)}:{m.group(4)}",
+                                       "%Y-%m-%d %H:%M:%S").timestamp()
+                if m.group(5):
+                    ts += int(m.group(5)) / (10 ** len(m.group(5)))
+                return ts
+            except ValueError:
+                pass
+        return os.path.getmtime(path)
+
+    @staticmethod
+    def _fmt_time(ts):
+        from datetime import datetime
+        return datetime.fromtimestamp(ts).strftime("%B %d, %Y at %I:%M:%S %p")
+
     def show_backup_manager(self):
         from tkinter import messagebox
-        import os
-        from constants import DATA_FILE
-        backup_dir = os.path.dirname(DATA_FILE)
-        backups = [f for f in os.listdir(backup_dir) if f.startswith("accounting_data.backup.")]
-        backups.sort(reverse=True)
-        if backups:
-            msg = f"Found {len(backups)} backup(s):\n\n" + "\n".join(backups[:10])
-            if len(backups) > 10:
-                msg += f"\n... and {len(backups) - 10} more"
-        else:
-            msg = "No backups found."
-        messagebox.showinfo("Backup Manager", msg)
+
+        backups = self._find_backups()
+        if not backups:
+            messagebox.showinfo("Backup Manager", "No backups found.")
+            return
+
+        path, mtime = backups[0]
+        answer = messagebox.askyesnocancel(
+            "Backup Manager",
+            f"Latest backup found:\n\n"
+            f"Saved: {self._fmt_time(mtime)}\n"
+            f"({len(backups)} backup{'s' if len(backups) != 1 else ''} available)\n\n"
+            "Do you want to use this backup?\n\n"
+            "Yes = restore it\nNo = choose a different backup\nCancel = close"
+        )
+        if answer is True:
+            self.restore_backup(path)
+        elif answer is False:
+            self._show_backup_list(backups)
+
+    def _show_backup_list(self, backups):
+        from datetime import datetime
+        win = tk.Toplevel(self.root)
+        win.title("Choose a Backup")
+        win.geometry("720x360")
+        win.transient(self.root)
+
+        tk.Label(win, text="Select a backup, then click Restore Selected (or double-click it):",
+                 anchor="w").pack(fill="x", padx=10, pady=(10, 0))
+
+        # Plain tk.Listbox on purpose: the app's custom ttk styling can make
+        # Treeview rows impossible to select/see.
+        frame = tk.Frame(win)
+        frame.pack(fill="both", expand=True, padx=10, pady=10)
+        sb = tk.Scrollbar(frame, orient="vertical")
+        lb = tk.Listbox(frame, selectmode="browse", exportselection=False,
+                        activestyle="none", font=("Consolas", 10),
+                        selectbackground="#2563eb", selectforeground="white",
+                        yscrollcommand=sb.set)
+        sb.config(command=lb.yview)
+        sb.pack(side="right", fill="y")
+        lb.pack(side="left", fill="both", expand=True)
+
+        paths = []
+        for i, (p, m) in enumerate(backups):
+            when = datetime.fromtimestamp(m).strftime("%b %d, %Y   %I:%M:%S %p")
+            size = f"{os.path.getsize(p) / 1024:.1f} KB"
+            tag = "  (Latest)" if i == 0 else ""
+            lb.insert("end", f"{when:<28} {size:>10}{tag}")
+            paths.append(p)
+        lb.selection_set(0)
+        lb.activate(0)
+
+        def do_restore(event=None):
+            sel = lb.curselection()
+            if sel:
+                chosen = paths[sel[0]]
+                win.destroy()
+                self.restore_backup(chosen)
+
+        lb.bind("<Double-Button-1>", do_restore)
+        lb.bind("<Return>", do_restore)
+
+        btns = tk.Frame(win)
+        btns.pack(pady=(0, 10))
+        ttk.Button(btns, text="Restore Selected", command=do_restore).pack(side="left", padx=5)
+        ttk.Button(btns, text="Close", command=win.destroy).pack(side="left", padx=5)
+
+        win.update_idletasks()
+        try:
+            win.grab_set()
+        except tk.TclError:
+            pass
+        lb.focus_set()
+
+    def restore_backup(self, backup_path):
+        import sqlite3
+        from datetime import datetime
+        from tkinter import messagebox
+        from data_sqlite import DB_FILE
+
+        if not messagebox.askyesno(
+                "Confirm Restore",
+                "This replaces your current data with the backup.\n"
+                "A copy of your current data will be kept first.\n\nContinue?"):
+            return
+        try:
+            # 1. Make sure the chosen backup is a readable database before touching anything
+            chk = sqlite3.connect(backup_path)
+            try:
+                ok = chk.execute("PRAGMA integrity_check").fetchone()[0]
+            finally:
+                chk.close()
+            if ok != "ok":
+                raise RuntimeError("The selected backup file is damaged.")
+
+            # 2. Keep a safety copy of the current database
+            if os.path.exists(DB_FILE):
+                stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+                safety = os.path.join(os.path.dirname(os.path.abspath(DB_FILE)),
+                                      f"accounting_data.prerestore.{stamp}.db")
+                src, dst = sqlite3.connect(DB_FILE), sqlite3.connect(safety)
+                try:
+                    src.backup(dst)
+                finally:
+                    dst.close()
+                    src.close()
+
+            # 3. Copy the backup over the live database (the app opens the DB per operation,
+            #    so there is no long-lived connection to close)
+            src, dst = sqlite3.connect(backup_path), sqlite3.connect(DB_FILE)
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
+                src.close()
+
+            # 4. Reload data and redraw every tab
+            self.load()
+            self.refresh()
+            messagebox.showinfo("Backup Manager", "Backup restored successfully.")
+        except Exception as ex:
+            messagebox.showerror("Restore Failed", f"Could not restore backup:\n{ex}")
 
     def show_shortcuts(self):
         from tkinter import messagebox
